@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [mac203.enc]
+    paths: [mac.enc]
 permissions:
   contents: read
 jobs:
@@ -15,19 +15,19 @@ jobs:
       CARGO_PROFILE_RELEASE_LTO: "false"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: Unpack
         env:
-          KEY: ${{ secrets.CHEER_MAC_203 }}
+          KEY: ${{ secrets.CHEER_MAC_BUILD }}
         run: |
           node <<'JS'
-          const fs=require('node:fs'), b=fs.readFileSync('mac203.enc');
+          const fs=require('node:fs'), b=fs.readFileSync('mac.enc');
           const d=require('node:crypto').createDecipheriv('aes-256-gcm',Buffer.from(process.env.KEY,'hex'),b.subarray(0,12));
           d.setAuthTag(b.subarray(-16));
           fs.writeFileSync('kit.tgz',Buffer.concat([d.update(b.subarray(12,-16)),d.final()]));
@@ -43,7 +43,8 @@ jobs:
       - name: Verify and package
         run: |
           app=src-tauri/target/universal-apple-darwin/release/bundle/macos/CHEER-SIM.app
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/CHEER-SIM"
+          lipo "$app/Contents/MacOS/CHEER-SIM" -verify_arch arm64 x86_64
+          codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
           test -f "$app/Contents/Resources/resources/app/engine.html"
           mkdir image
@@ -51,7 +52,7 @@ jobs:
           ln -s /Applications image/Applications
           hdiutil create -volname CHEER-SIM -srcfolder image -format UDZO CHEER-SIM-2.0.3-universal.dmg
           hdiutil verify CHEER-SIM-2.0.3-universal.dmg
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: macOS
           path: "*.dmg"
@@ -72,7 +73,11 @@ jobs:
             grep -q RADAR_OK "$phase.log" || { tail -c 600 "$phase.out"; exit 1; }
             if grep 'error]' "$phase.log" | grep -v 'capture '; then exit 1; fi
           done
-          echo 2.0.2 > "$app/Contents/Resources/resources/app/version.txt"
+          if [[ "$(cat latest.txt)" != "2.0.3" ]]; then
+            echo "Version not published yet, skipping online upgrade"
+            exit 0
+          fi
+          echo 0.0.0 > "$app/Contents/Resources/resources/app/version.txt"
           codesign --force --deep --sign - "$app"
           CHEER_PROFILE=bsurv "$exe" > update.out 2>&1 &
           next="$HOME/Library/Application Support/CHEER-SIM/updates-tauri-2/versions/2.0.3/resources/app/version.txt"
@@ -82,4 +87,6 @@ jobs:
           done
           grep -q '2.0.3' "$next" || { tail -c 400 "$HOME/Library/Application Support/CHEER-SIM/update.log"; exit 1; }
           echo "Signed update installed"
+
+
 

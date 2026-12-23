@@ -51,8 +51,35 @@ jobs:
           ln -s /Applications image/Applications
           hdiutil create -volname CHEER-SIM -srcfolder image -format UDZO CHEER-SIM-2.0.3-universal.dmg
           hdiutil verify CHEER-SIM-2.0.3-universal.dmg
+      - name: Radar and updates
+        run: |
+          app="$PWD/image/CHEER-SIM.app"
+          exe="$app/Contents/MacOS/CHEER-SIM"
+          export CHEER_SCREENSHOT_JS='if(document.querySelector("#radar")?.width>400)window.__TAURI_INTERNALS__.invoke("log",{level:"info",msg:"RADAR_OK"})'
+          for phase in bsurv acs1 acs2; do
+            echo "$phase"
+            CHEER_PROFILE="$phase" CHEER_SCREENSHOT="$PWD/$phase.png" CHEER_AUTOPLAY=1 "$exe" > "$phase.out" 2>&1 &
+            pid=$!
+            for i in {1..25}; do
+              if ! kill -0 "$pid" 2>/dev/null; then break; fi
+              sleep 1
+            done
+            grep -q RADAR_OK "$phase.log" || { tail -c 600 "$phase.out"; exit 1; }
+            if grep 'error]' "$phase.log" | grep -v 'capture '; then exit 1; fi
+          done
+          echo 2.0.2 > "$app/Contents/Resources/resources/app/version.txt"
+          codesign --force --deep --sign - "$app"
+          CHEER_PROFILE=bsurv "$exe" > update.out 2>&1 &
+          next="$HOME/Library/Application Support/CHEER-SIM/updates-tauri-2/versions/2.0.3/resources/app/version.txt"
+          for i in {1..60}; do
+            if test -f "$next"; then break; fi
+            sleep 1
+          done
+          grep -q '2.0.3' "$next" || { tail -c 400 "$HOME/Library/Application Support/CHEER-SIM/update.log"; exit 1; }
+          echo "Signed update installed"
       - uses: actions/upload-artifact@v4
         with:
           name: macOS
           path: "*.dmg"
           retention-days: 1
+

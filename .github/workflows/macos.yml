@@ -51,6 +51,11 @@ jobs:
           ln -s /Applications image/Applications
           hdiutil create -volname CHEER-SIM -srcfolder image -format UDZO CHEER-SIM-2.0.3-universal.dmg
           hdiutil verify CHEER-SIM-2.0.3-universal.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macOS
+          path: "*.dmg"
+          retention-days: 1
       - name: Radar and updates
         run: |
           app="$PWD/image/CHEER-SIM.app"
@@ -77,9 +82,4 @@ jobs:
           done
           grep -q '2.0.3' "$next" || { tail -c 400 "$HOME/Library/Application Support/CHEER-SIM/update.log"; exit 1; }
           echo "Signed update installed"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macOS
-          path: "*.dmg"
-          retention-days: 1
 
